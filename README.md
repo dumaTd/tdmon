@@ -81,11 +81,31 @@ authorised to test. Everything else is illegal and on you, not the author.)*
    point (no deauth, no victim needed), targeting only the chosen BSSID via a
    compiled BPF filter, and verifies the captured material with `hcxpcapngtool`.
 10. **Crack** — tries a wordlist (default `rockyou`, plus bundled India-focused
-    lists, switchable). If that fails it exports a hashcat‑ready file for a
-    stronger machine, or runs **hashcat** locally with optional **rules** or
-    **router-default mask** attacks.
+    lists, switchable). If one wordlist misses it offers to **try another
+    wordlist** before moving on. When wordlists are exhausted it exports a
+    hashcat‑ready file for a stronger machine, or runs **hashcat** locally with
+    optional **rules** or **router-default mask** attacks.
 11. **Menu-driven** — after any action you return to a menu (pick another target /
     rescan / quit); your normal Wi‑Fi is **always restored on exit**.
+
+---
+
+## Home menu, offline cracking & settings
+
+After the startup checks, tdmon opens a **home menu**:
+
+- **Scan & attack** — the live flow above.
+- **Crack an existing capture** — point tdmon at a `.cap`, `.pcapng`, or
+  `.hc22000` you already have and crack it **offline** (no adapter or radio
+  needed). It auto-detects the network from a `.cap`, or sends hashcat material
+  straight to the cracking menu.
+- **Settings** — defaults that **persist between runs** in
+  `~/.config/tdmon/`:
+  default wordlist, startup banner, default deauth style (ask/blanket),
+  capture timeout, a success **bell**, **loot folders** (group each target's
+  files under `/root/tdmon-loot/<net>/`), an **explain / learn mode** that
+  prints short "why this matters" notes, and a manager for your **own custom
+  wordlists** (added lists then appear in every wordlist picker).
 
 ---
 

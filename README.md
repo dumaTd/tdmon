@@ -93,7 +93,7 @@ authorised to test. Everything else is illegal and on you, not the author.)*
 
 - **Kali Linux** (or any distro with the tools below) and **root**.
 - A Wi‑Fi adapter that supports **monitor mode** and **packet injection**
-  (e.g. TP‑Link TL‑WN722N v2/v3, Alfa cards, etc.).
+  (e.g. TP‑Link TL‑WN722N v2/v3, Alfa cards, etc.). Using a TL-WN722N v2/v3? Get its RTL8188EUS driver working first with [tp-link-tl-wn722n-v2-v3-kali-driver](https://github.com/dumaTd/tp-link-tl-wn722n-v2-v3-kali-driver).
 - The **aircrack-ng** suite, **iw**, and **tshark** (required; tshark powers PMF
   detection and the live EAPOL counter).
 - Optional for the GPU/advanced route: **hashcat** and **hcxtools**
@@ -208,7 +208,7 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the full design/specification.
 - **`sudo: tdmon: command not found`** — your sudo `secure_path` excludes
   `/usr/local/bin`. Use `sudo ./install.sh` (it also installs to `/usr/sbin`).
 - **Injection check warns/fails** — your adapter or driver may not support
-  injection; try a known-good adapter (TL‑WN722N v2/v3, Alfa, etc.).
+  injection; try a known-good adapter (TL‑WN722N v2/v3, Alfa, etc.). On a TL-WN722N v2/v3, install the RTL8188EUS driver with [tp-link-tl-wn722n-v2-v3-kali-driver](https://github.com/dumaTd/tp-link-tl-wn722n-v2-v3-kali-driver).
 - **No handshake captured** — the target needs at least one **connected device**
   to deauth. Watch the `CLNT` column; pick a network that shows clients.
 - **Display looks garbled / repeats** — run it in a real terminal, not a piped

@@ -360,7 +360,7 @@ pick_deauth_target() {
   info "Reading connected devices from the live capture..."
   sleep 3
   local csv; csv="$(ls -t "${CAP_PREFIX}"-*.csv 2>/dev/null | head -n1)"
-  local -a CMAC CPWR CPKT
+  local -a CMAC=() CPWR=() CPKT=()
   if [[ -n "$csv" ]]; then
     while IFS=$'\t' read -r mac pwr pkt; do
       [[ -z "$mac" ]] && continue
@@ -1303,7 +1303,7 @@ do_offline_crack() {
   ok "OFFLINE CRACK  —  no radio, no adapter needed"
   explain "You can crack any capture you already have: a .cap/.pcapng handshake, or a .hc22000 hashcat file."
   echo
-  local -a files; local f
+  local -a files=(); local f
   while IFS= read -r f; do [[ -n "$f" ]] && files+=("$f"); done < <(
     ls -1t /root/*.cap /root/*.pcapng /root/*.hc22000 \
           /root/tdmon-loot/*/*.cap /root/tdmon-loot/*/*.pcapng /root/tdmon-loot/*/*.hc22000 2>/dev/null)
@@ -1338,7 +1338,7 @@ manage_wordlists() {
   while true; do
     logo
     say "  ${BOLD}Custom wordlists${RESET}  ${GREY}($WORDLISTS_FILE)${RESET}"; echo
-    local -a cw; local p i
+    local -a cw=(); local p i
     while IFS= read -r p; do cw+=("$p"); done < <(custom_wordlists)
     if (( ${#cw[@]} )); then
       for i in "${!cw[@]}"; do printf '    %s%2d%s) %s\n' "$BOLD" $((i+1)) "$RESET" "${cw[$i]}"; done

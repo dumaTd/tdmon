@@ -1,0 +1,17 @@
+# Captured loot — never commit handshakes or cracked output
+*.cap
+*.pcap
+*.hc22000
+*.22000
+handshake_*
+tdmon_hashcat_*
+*.kismet*
+*.netxml
+
+# Scratch / temp
+/tmp/
+*.log
+*.swp
+*~
+*.pcapng
+pmkid_*

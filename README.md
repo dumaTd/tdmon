@@ -1,0 +1,221 @@
+# tdmon
+
+**The friendly neighbourhood WiFi thief** — a guided, menu-driven WPA/WPA2
+handshake capture & audit tool for Kali Linux.
+
+`tdmon` wraps the [aircrack-ng](https://www.aircrack-ng.org/) suite into one
+simple, colourful, live-updating terminal app that walks you through the whole
+Wi‑Fi security audit workflow:
+
+> **scan → pick a target → deauthenticate → capture the handshake → crack the password**
+
+It is built for **authorised testing of your own networks**. See
+[Legal and ethics](#legal-and-ethics).
+
+---
+
+## Legal and ethics
+
+This tool deauthenticates devices and captures/cracks WPA/WPA2 handshakes. Doing
+that to a network **you do not own or do not have explicit permission to test is
+illegal** in most countries.
+
+Only use `tdmon` on:
+
+- networks **you own**, or
+- networks you have **written authorisation** to audit (e.g. a pentest engagement).
+
+You alone are responsible for how you use it. The author(s) accept no liability
+for misuse.
+
+---
+
+## Disclaimer
+
+`tdmon` is strictly for **academic and educational purposes only** — a noble
+instrument of science, for studying the tragic fragility of WPA2 in the privacy
+of your own lab, on your own router, like the responsible scholar you surely are.
+
+If you instead point it at the neighbour's WiFi, your ex's router, or the café
+downstairs, and later find yourself explaining your "research" to someone with a
+badge and absolutely no sense of humour — that is a **you** problem. Entirely.
+The creator was clearly just writing a thesis and has, to be perfectly clear,
+**never met you**.
+
+So: you're a grown adult with root access and poor impulse control. **If you get
+caught, you're on your own.** The creator is **not responsible** for your life
+choices, your criminal record, your awkward court date, or your questionable
+taste in targets. Test what you own. Stay in the lab. Cite your sources.
+
+*(Translation for the humourless: use only on networks you own or are explicitly
+authorised to test. Everything else is illegal and on you, not the author.)*
+
+---
+
+## What it does
+
+1. **Self-check** — on launch it verifies your adapter, drivers, monitor mode and
+   (critically) **packet injection**, so you know the attack will actually work
+   before you start. Missing dependencies can be auto-installed.
+2. **Live scan** — a clean, auto-refreshing table of nearby networks with signal
+   bars, channel, encryption, **connected-client count**, BSSID and name.
+3. **Pick a target** by number.
+4. **Choose an action** — *deauth only*, *capture & crack*, or *clientless
+   PMKID* (no deauth and no connected client required — tdmon asks the AP
+   directly and many routers simply hand over crackable material).
+5. **Choose who to deauth** — the **whole network** (blanket, which cycles
+   *targeted* deauth across every connected client — far more effective than a
+   plain broadcast) or a **single device** you pick from a live client list.
+6. **Knows when deauth can't work** — detects **802.11w / PMF** (Protected
+   Management Frames) on the target. If PMF is *required*, deauth is ignored by
+   design, so tdmon tells you honestly instead of hammering forever (and points
+   you at passive capture / PMKID).
+7. **Live attack view** — you see the real deauth frames leaving your card (with
+   ACK counts), captured traffic, client count, and the **EAPOL handshake
+   frame count** forming in real time.
+8. **Verified capture** — a handshake is only declared when `hcxpcapngtool`
+   confirms it's actually *crackable* (no false "got it" on a partial capture),
+   with a short grace capture to grab the full exchange.
+9. **Clientless PMKID (option 3)** — for networks with no connected device,
+   tdmon uses `hcxdumptool` to request the **PMKID** straight from the access
+   point (no deauth, no victim needed), targeting only the chosen BSSID via a
+   compiled BPF filter, and verifies the captured material with `hcxpcapngtool`.
+10. **Crack** — tries a wordlist (default `rockyou`, plus bundled India-focused
+    lists, switchable). If that fails it exports a hashcat‑ready file for a
+    stronger machine, or runs **hashcat** locally with optional **rules** or
+    **router-default mask** attacks.
+11. **Menu-driven** — after any action you return to a menu (pick another target /
+    rescan / quit); your normal Wi‑Fi is **always restored on exit**.
+
+---
+
+## Requirements
+
+- **Kali Linux** (or any distro with the tools below) and **root**.
+- A Wi‑Fi adapter that supports **monitor mode** and **packet injection**
+  (e.g. TP‑Link TL‑WN722N v2/v3, Alfa cards, etc.).
+- The **aircrack-ng** suite, **iw**, and **tshark** (required; tshark powers PMF
+  detection and the live EAPOL counter).
+- Optional for the GPU/advanced route: **hashcat** and **hcxtools**
+  (`hcxpcapngtool`, also used for reliable handshake verification).
+
+On Kali these are usually preinstalled. `tdmon` will offer to `apt install`
+anything that is missing.
+
+```bash
+sudo apt update
+sudo apt install aircrack-ng iw tshark hashcat hcxtools
+```
+
+---
+
+## Installation
+
+```bash
+git clone https://github.com/<your-username>/tdmon.git
+cd tdmon
+sudo ./install.sh
+```
+
+`install.sh` copies `tdmon` to `/usr/local/bin` **and** `/usr/sbin` (so it works
+under `sudo`, whose `secure_path` often excludes `/usr/local/bin`).
+
+Or just run it in place:
+
+```bash
+chmod +x tdmon
+sudo ./tdmon
+```
+
+> **Run it in a real terminal.** `tdmon` is a full-screen app: it needs a real
+> TTY for the live display and for **Ctrl+C** to work. Don't run it through a
+> non-interactive wrapper.
+
+---
+
+## Usage
+
+```bash
+sudo tdmon                 # run (random startup banner)
+sudo tdmon --banner N      # force a startup banner (1–6)
+tdmon --help               # full built-in manual
+```
+
+### A typical run
+
+1. Launch `sudo tdmon`, let the self-check pass, press **ENTER**.
+2. Watch the scan fill in. Press **Ctrl+C** when you see your target.
+3. Type the target's number.
+4. Choose **2) The full heist** (capture & crack).
+5. Choose **blanket** or a **specific device** to deauth.
+6. Watch the live view until you see **“GOTCHA. HANDSHAKE IN THE BAG.”**
+7. Press **ENTER** to crack with `rockyou`, or give another wordlist.
+
+### Output files (written to `/root/`)
+
+| File | What it is |
+|------|------------|
+| `handshake_<net>_<time>.cap`   | the raw captured handshake |
+| `tdmon_<net>_<time>.hc22000`   | hashcat-ready export (mode 22000) |
+| `tdmon_hashcat_<net>.txt`      | hashcat result, if cracked locally |
+
+---
+
+## Bundled wordlists
+
+`tdmon` ships with three India-focused wordlists under `wordlists/` (installed to
+`/usr/share/wordlists/tdmon/`). They are **generated pattern dictionaries for
+education** — common *name+number* and *factory-default* styles — **not** real
+per-device keys (those are device-specific and unknowable). Each entry respects
+the WPA2 rule of ≥8 characters.
+
+| List | Entries | What it covers |
+|------|---------|----------------|
+| `indian-50k.txt`              | 50,000 | pan-India names, cities, culture + number/year patterns |
+| `south-indian-50k.txt`        | 50,000 | South-Indian names, places, culture + number/year patterns |
+| `router-defaults-india-10k.txt` | 10,000 | common ISP/router default & factory-style keys |
+
+Each has a reproducible generator (`wordlists/generate_*.py`) so you can see
+exactly how it's built or tweak it. They're a *starting point* — for serious
+work, pair them with bigger lists (SecLists, weakpass) and hashcat rules.
+
+## How it works (under the hood)
+
+| Stage | Tooling |
+|-------|---------|
+| Monitor mode        | `airmon-ng start <iface>` (+ `airmon-ng check kill`) |
+| Injection test      | `aireplay-ng --test <mon>` |
+| Scan                | `airodump-ng` → CSV, parsed into the live table |
+| Capture             | `airodump-ng -c <ch> --bssid <bssid> -w <file>` (channel-locked) |
+| Deauth              | `aireplay-ng --deauth N -a <bssid> -c <client>` cycled per client |
+| PMKID (clientless)  | `hcxdumptool -i <mon> -c <ch>a --bpf=<target>` → `hcxpcapngtool` |
+| PMF / 802.11w detect| `tshark` reads beacon `wlan.rsn.capabilities.mfpr/mfpc` |
+| Handshake detection | `hcxpcapngtool` extracts a hash (authoritative); `aircrack-ng` as backup |
+| EAPOL progress      | `tshark -Y eapol` frame count, shown live |
+| Crack (wordlist)    | `aircrack-ng -w <wordlist> -b <bssid> <cap>` |
+| hashcat export      | `hcxpcapngtool -o <file>.hc22000 <cap>` |
+| Crack (GPU)         | `hashcat -m 22000 <file>.hc22000 <wordlist> [-r rules]` |
+
+On exit (including Ctrl+C) `tdmon` stops monitor mode and restarts
+NetworkManager, so your Wi‑Fi returns to normal.
+
+See [`docs/PLAN.md`](docs/PLAN.md) for the full design/specification.
+
+---
+
+## Troubleshooting
+
+- **`sudo: tdmon: command not found`** — your sudo `secure_path` excludes
+  `/usr/local/bin`. Use `sudo ./install.sh` (it also installs to `/usr/sbin`).
+- **Injection check warns/fails** — your adapter or driver may not support
+  injection; try a known-good adapter (TL‑WN722N v2/v3, Alfa, etc.).
+- **No handshake captured** — the target needs at least one **connected device**
+  to deauth. Watch the `CLNT` column; pick a network that shows clients.
+- **Display looks garbled / repeats** — run it in a real terminal, not a piped
+  or non-TTY environment.
+
+---
+
+## License
+
+[MIT](LICENSE) — do no harm, and only test what you're allowed to.

@@ -72,6 +72,8 @@ ${BOLD}FILES IT WRITES (in /root/)${RESET}
   handshake_<net>_<time>.cap        raw captured handshake
   tdmon_<net>_<time>.hc22000        hashcat-ready file (export it anywhere)
   tdmon_hashcat_<net>.txt           hashcat result, if cracked locally
+  (when a capture succeeds you can type your own name for it;
+   press ENTER to keep the automatic name shown above.)
 
 ${BOLD}REQUIREMENTS${RESET}
   Root, a monitor-mode capable adapter, and the aircrack-ng suite.
@@ -126,6 +128,19 @@ ok()    { printf '%s[+]%s %s\n' "$GREEN" "$RESET" "$*"; }
 warn()  { printf '%s[!]%s %s\n' "$YELLOW" "$RESET" "$*"; }
 err()   { printf '%s[x]%s %s\n' "$RED" "$RESET" "$*" >&2; }
 rule()  { printf '%s' "$GREY"; printf '%.0s─' $(seq 1 "${1:-74}"); printf '%s\n' "$RESET"; }
+
+# Ask the user to name a capture. $1 = default base name (no dir / no extension).
+# ENTER keeps the default. Input is sanitised to safe filename chars.
+# Prompt goes to stderr; the chosen base name is echoed to stdout.
+ask_capture_name() {
+  local def="$1" ans
+  printf '  %sName this capture?%s %s[ENTER = %s]%s: ' \
+    "$BOLD" "$RESET" "$GREY" "$def" "$RESET" >&2
+  read -r ans
+  ans="${ans//[^A-Za-z0-9_-]/_}"          # keep letters, digits, _ and -
+  [[ "$ans" =~ [A-Za-z0-9] ]] || ans="$def"   # empty / no real chars -> default
+  printf '%s' "$ans"
+}
 
 # Which banner to show. Set by --banner N / TDMON_BANNER, else random 1..6.
 BANNER_CHOICE="${TDMON_BANNER:-0}"
@@ -847,7 +862,8 @@ do_capture_crack() {
   ╚════════════════════════════════════════════╝
 BOX
   printf '%s' "$RESET"
-  SAVED="/root/handshake_${T_ESSID//[^A-Za-z0-9_-]/_}_$(date +%Y%m%d_%H%M%S).cap"
+  local base; base="$(ask_capture_name "handshake_${T_ESSID//[^A-Za-z0-9_-]/_}_$(date +%Y%m%d_%H%M%S)")"
+  SAVED="/root/${base}.cap"
   cp "$CAPFILE" "$SAVED" 2>/dev/null && ok "Loot stashed at: ${BOLD}$SAVED${RESET}"
   crack_phase
 }
@@ -924,8 +940,9 @@ do_pmkid() {
 BOX
   printf '%s' "$RESET"
   local ts; ts="$(date +%Y%m%d_%H%M%S)"
-  cp "$pcap" "/root/pmkid_${T_ESSID//[^A-Za-z0-9_-]/_}_$ts.pcapng" 2>/dev/null
-  HC22000="/root/tdmon_${T_ESSID//[^A-Za-z0-9_-]/_}_$ts.hc22000"
+  local base; base="$(ask_capture_name "pmkid_${T_ESSID//[^A-Za-z0-9_-]/_}_$ts")"
+  cp "$pcap" "/root/${base}.pcapng" 2>/dev/null
+  HC22000="/root/${base}.hc22000"
   cp "$live" "$HC22000" 2>/dev/null
   ok "Hashcat-ready file: ${BOLD}$HC22000${RESET}"
   hashcat_menu "$HC22000"

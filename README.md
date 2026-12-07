@@ -159,6 +159,10 @@ tdmon --help               # full built-in manual
 | `tdmon_<net>_<time>.hc22000`   | hashcat-ready export (mode 22000) |
 | `tdmon_hashcat_<net>.txt`      | hashcat result, if cracked locally |
 
+When a capture succeeds, tdmon offers to let you **name the file** yourself
+(e.g. `lab_router_test1`); press **ENTER** to keep the automatic
+`<net>_<time>` name. Names are sanitised to safe filename characters.
+
 ---
 
 ## Bundled wordlists

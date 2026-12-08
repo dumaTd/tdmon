@@ -430,41 +430,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# ----------------------------------------------------------------------------
-# Pre-flight
-# ----------------------------------------------------------------------------
-logo
-if [[ $EUID -ne 0 ]]; then
-  err "A thief needs keys to the house. Re-run with root:  sudo $0"
-  exit 1
-fi
-printf '%s  For "academic purposes" only. Rob only your own house.%s\n' "$YELLOW$BOLD" "$RESET"
-printf '%s  Get caught on someone else'"'"'s and you'"'"'re on your own — I just wrote a thesis.%s\n\n' "$YELLOW$BOLD" "$RESET"
+RADIO_READY=0
 
-# ----------------------------------------------------------------------------
-# Pick the wireless interface
-# ----------------------------------------------------------------------------
-mapfile -t IFACES < <(iw dev 2>/dev/null | awk '/Interface/{print $2}')
-if (( ${#IFACES[@]} == 0 )); then
-  err "No wireless interface found. A thief with no hands. Plug the adapter in."; exit 1
-elif (( ${#IFACES[@]} == 1 )); then
-  BASE_IFACE="${IFACES[0]}"
-  info "Using wireless interface: ${BOLD}$BASE_IFACE${RESET}"
-else
-  say "Which wireless interface do you want to use?"
-  select pick in "${IFACES[@]}"; do [[ -n "$pick" ]] && { BASE_IFACE="$pick"; break; }; done
-fi
-
-# ----------------------------------------------------------------------------
-# Pre-flight self-check  (adapter / tools / monitor / INJECTION)
-# ----------------------------------------------------------------------------
-CHK_FAIL=0
 step() { printf '  %s[~]%s %-46s' "$CYAN" "$RESET" "$1"; sleep 0.3; }
 pass() { printf '%s[ OK ]%s %s\n'   "$GREEN"  "$RESET" "${1:-}"; }
 fail() { printf '%s[FAIL]%s %s\n'   "$RED"    "$RESET" "${1:-}"; CHK_FAIL=1; }
 note() { printf '%s[WARN]%s %s\n'   "$YELLOW" "$RESET" "${1:-}"; }
 
-suite_missing() {  # which aircrack tools are absent
+suite_missing() {
   local m="" t
   for t in airmon-ng airodump-ng aireplay-ng aircrack-ng; do
     command -v "$t" >/dev/null 2>&1 || m+="$t "
@@ -472,7 +445,6 @@ suite_missing() {  # which aircrack tools are absent
   printf '%s' "$m"
 }
 
-# Offer to apt-install a package.  $1 = package, $2 = friendly name.
 offer_install() {
   printf '      %sInstall %s now?%s  (sudo apt install %s)  [Y/n]: ' \
     "$BOLD" "$2" "$RESET" "$1"
@@ -487,101 +459,90 @@ offer_install() {
   fi
 }
 
-logo
-printf '%s  Casing the joint before the heist%s — checking your gear:%s\n\n' "$BOLD" "$RESET" "$RESET"
-
-# 1) Root
-step "Root privileges"
-(( EUID == 0 )) && pass "running as root" || fail "need root"
-
-# 2) aircrack-ng suite  (critical; offer to install if missing)
-step "aircrack-ng toolkit"
-MISS="$(suite_missing)"
-if [[ -n "$MISS" ]]; then
-  printf '%s[FAIL]%s missing: %s\n' "$RED" "$RESET" "$MISS"
-  offer_install "aircrack-ng" "the aircrack-ng suite"
-  MISS="$(suite_missing)"
-fi
-if [[ -z "$MISS" ]]; then pass "all tools present"; else fail "still missing: $MISS"; fi
-
-# 2b) iw  (critical; its own package)
-step "iw (wireless config tool)"
-if command -v iw >/dev/null 2>&1; then
-  pass "present"
-else
-  printf '%s[FAIL]%s not found\n' "$RED" "$RESET"
-  offer_install "iw" "iw"
-  command -v iw >/dev/null 2>&1 && pass "present" || fail "still missing: iw"
-fi
-
-# 3) Adapter + chipset
-step "Wireless adapter"
-CHIP="$(airmon-ng 2>/dev/null | awk -v i="$BASE_IFACE" '$2==i{$1="";$2="";sub(/^[ \t]+/,"");print}' | head -n1)"
-[[ -z "$CHIP" ]] && CHIP="driver $(cat /sys/class/net/$BASE_IFACE/device/uevent 2>/dev/null | grep -i driver | head -n1)"
-pass "$BASE_IFACE  [${CHIP:-unknown chipset}]"
-
-# 4) Monitor mode (actually enable it)
-step "Monitor mode"
-if airmon-ng check kill >/dev/null 2>&1; then KILLED_SERVICES=1; fi
-airmon-ng start "$BASE_IFACE" >/dev/null 2>&1
-MON="$(iw dev 2>/dev/null | awk '/Interface/{i=$2} /type monitor/{print i}' | head -n1)"
-if [[ -z "$MON" ]]; then
-  for cand in "${BASE_IFACE}mon" "$BASE_IFACE" mon0; do
-    iw dev "$cand" info >/dev/null 2>&1 && { MON="$cand"; break; }
-  done
-fi
-if [[ -n "$MON" ]]; then pass "enabled on $MON"; else fail "card refused monitor mode"; fi
-
-# 5) Packet injection  (proves deauth will work)
-step "Packet injection (deauth capability)"
-if [[ -n "$MON" ]]; then
-  INJ="$(timeout 20 aireplay-ng --test "$MON" 2>&1)"
-  if grep -qi "Injection is working" <<<"$INJ"; then
-    pass "injection confirmed"
-  else
-    note "no confirmation (no APs replied?) — deauth MAY still work"
+setup_radio() {
+  (( RADIO_READY )) && return 0
+  printf '%s  For "academic purposes" only. Rob only your own house.%s\n' "$YELLOW$BOLD" "$RESET"
+  printf '%s  Get caught on someone else'"'"'s and you'"'"'re on your own — I just wrote a thesis.%s\n\n' "$YELLOW$BOLD" "$RESET"
+  if ! command -v iw >/dev/null 2>&1; then
+    offer_install "iw" "iw" || true
+    command -v iw >/dev/null 2>&1 || { err "iw is required for Scan & attack."; return 1; }
   fi
-else
-  fail "skipped (no monitor interface)"
-fi
+  mapfile -t IFACES < <(iw dev 2>/dev/null | awk '/Interface/{print $2}')
+  if (( ${#IFACES[@]} == 0 )); then
+    err "No wireless interface found. Plug in a monitor-mode capable adapter."; return 1
+  elif (( ${#IFACES[@]} == 1 )); then
+    BASE_IFACE="${IFACES[0]}"
+    info "Using wireless interface: ${BOLD}$BASE_IFACE${RESET}"
+  else
+    say "Which wireless interface do you want to use?"
+    select pick in "${IFACES[@]}"; do [[ -n "$pick" ]] && { BASE_IFACE="$pick"; break; }; done
+  fi
 
-# 6) Capture sanity (airodump can open the interface)
-# airodump-ng ignores plain SIGTERM, so stop it with SIGINT and a hard kill-after.
-step "Capture engine"
-if [[ -n "$MON" ]]; then
-  timeout -s INT -k 3 6 airodump-ng "$MON" --write-interval 1 \
-     --output-format csv -w "$WORK/selftest" >/dev/null 2>&1
-  if ls "$WORK/selftest"-*.csv >/dev/null 2>&1; then pass "airodump can capture"
-  else note "could not verify capture (will still try later)"; fi
-else
-  fail "skipped (no monitor interface)"
-fi
-rm -f "$WORK/selftest"-*.csv 2>/dev/null
+  CHK_FAIL=0
+  logo
+  printf '%s  Casing the joint before the heist%s — checking your gear:%s\n\n' "$BOLD" "$RESET" "$RESET"
+  step "Root privileges"
+  (( EUID == 0 )) && pass "running as root" || fail "need root"
+  step "aircrack-ng toolkit"
+  local MISS; MISS="$(suite_missing)"
+  if [[ -n "$MISS" ]]; then
+    printf '%s[FAIL]%s missing: %s\n' "$RED" "$RESET" "$MISS"
+    offer_install "aircrack-ng" "the aircrack-ng suite"
+    MISS="$(suite_missing)"
+  fi
+  if [[ -z "$MISS" ]]; then pass "all tools present"; else fail "still missing: $MISS"; fi
 
-# 7) Optional cracking extras (offer to install, never fatal)
-step "hashcat (optional, GPU route)"
-if command -v hashcat >/dev/null 2>&1; then
-  pass "found"
-else
-  note "not installed (export route still works without it)"
-  offer_install "hashcat" "hashcat"
-fi
-step "hcxtools (optional, hashcat export)"
-if command -v hcxpcapngtool >/dev/null 2>&1; then
-  pass "found"
-else
-  note "not installed (needed only for the hashcat export)"
-  offer_install "hcxtools" "hcxtools"
-fi
+  step "Wireless adapter"
+  local CHIP
+  CHIP="$(airmon-ng 2>/dev/null | awk -v i="$BASE_IFACE" '$2==i{$1="";$2="";sub(/^[ \t]+/,"");print}' | head -n1)"
+  [[ -z "$CHIP" ]] && CHIP="driver $(cat "/sys/class/net/$BASE_IFACE/device/uevent" 2>/dev/null | grep -i driver | head -n1)"
+  pass "$BASE_IFACE  [${CHIP:-unknown chipset}]"
+  step "Monitor mode"
+  if airmon-ng check kill >/dev/null 2>&1; then KILLED_SERVICES=1; fi
+  airmon-ng start "$BASE_IFACE" >/dev/null 2>&1
+  MON="$(iw dev 2>/dev/null | awk '/Interface/{i=$2} /type monitor/{print i}' | head -n1)"
+  if [[ -z "$MON" ]]; then
+    local cand
+    for cand in "${BASE_IFACE}mon" "$BASE_IFACE" mon0; do
+      iw dev "$cand" info >/dev/null 2>&1 && { MON="$cand"; break; }
+    done
+  fi
+  if [[ -n "$MON" ]]; then pass "enabled on $MON"; else fail "card refused monitor mode"; fi
+  step "Packet injection (deauth capability)"
+  if [[ -n "$MON" ]]; then
+    local INJ; INJ="$(timeout 20 aireplay-ng --test "$MON" 2>&1)"
+    if grep -qi "Injection is working" <<<"$INJ"; then pass "injection confirmed"; else note "no confirmation (no APs replied?) — deauth MAY still work"; fi
+  else fail "skipped (no monitor interface)"; fi
+  step "Capture engine"
+  if [[ -n "$MON" ]]; then
+    timeout -s INT -k 3 6 airodump-ng "$MON" --write-interval 1 --output-format csv -w "$WORK/selftest" >/dev/null 2>&1
+    if ls "$WORK/selftest"-*.csv >/dev/null 2>&1; then pass "airodump can capture"; else note "could not verify capture (will still try later)"; fi
+  else fail "skipped (no monitor interface)"; fi
+  rm -f "$WORK/selftest"-*.csv 2>/dev/null
+  step "hashcat (optional, GPU route)"
+  if command -v hashcat >/dev/null 2>&1; then pass "found"; else note "not installed (export route still works without it)"; offer_install "hashcat" "hashcat"; fi
+  step "hcxtools (optional, hashcat export)"
+  if command -v hcxpcapngtool >/dev/null 2>&1; then pass "found"; else note "not installed (needed only for the hashcat export)"; offer_install "hcxtools" "hcxtools"; fi
+  if (( CHK_FAIL )); then
+    err "Heist aborted: a critical check failed above. Fix it and try again."
+    [[ -n "$MON" ]] && airmon-ng stop "$MON" >/dev/null 2>&1
+    MON=""
+    if (( KILLED_SERVICES )); then
+      systemctl restart NetworkManager >/dev/null 2>&1 || service network-manager restart >/dev/null 2>&1 || true
+      KILLED_SERVICES=0
+    fi
+    return 1
+  fi
+  ok "All systems go. Deauth + capture are armed and ready."
+  printf '  %sPress ENTER to start casing the neighbourhood...%s ' "$DIM" "$RESET"
+  read -r _
+  RADIO_READY=1
+}
 
-echo
-if (( CHK_FAIL )); then
-  err "Heist aborted: a critical check failed above. Fix it and try again."
+if [[ $EUID -ne 0 ]]; then
+  err "A thief needs keys to the house. Re-run with root:  sudo $0"
   exit 1
 fi
-ok "All systems go. Deauth + capture are armed and ready."
-printf '  %sPress ENTER to start casing the neighbourhood...%s ' "$DIM" "$RESET"
-read -r _
 # ----------------------------------------------------------------------------
 # Scan / target arrays + parsing
 # ----------------------------------------------------------------------------
@@ -1213,6 +1174,7 @@ post_menu() {
 # Scan & attack  (scan -> pick target -> deauth / capture / PMKID)
 # ----------------------------------------------------------------------------
 scan_and_attack() {
+  setup_radio || return
   while true; do
     info "Peeking through everyone's windows... (Ctrl+C when you've seen enough)"
     sleep 1

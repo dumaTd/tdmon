@@ -1174,7 +1174,15 @@ post_menu() {
 # Scan & attack  (scan -> pick target -> deauth / capture / PMKID)
 # ----------------------------------------------------------------------------
 scan_and_attack() {
-  setup_radio || return
+  if ! command -v iw >/dev/null 2>&1; then
+    err "Scan & attack unavailable: 'iw' is not installed, so no wireless interface can be checked."
+    return
+  fi
+  if ! iw dev 2>/dev/null | awk '/Interface/{found=1} END{exit !found}'; then
+    err "Scan & attack unavailable: no wireless adapter/interface was detected. Connect a wireless adapter and try again."
+    return
+  fi
+  setup_radio || { err "Scan & attack could not start. Check the wireless adapter and setup messages above."; return; }
   while true; do
     info "Peeking through everyone's windows... (Ctrl+C when you've seen enough)"
     sleep 1

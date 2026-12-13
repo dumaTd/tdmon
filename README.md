@@ -25,6 +25,10 @@ Only use `tdmon` on:
 - networks **you own**, or
 - networks you have **written authorisation** to audit (e.g. a pentest engagement).
 
+That includes the **evil twin** mode: it clones a network's SSID and presents a
+fake portal to capture credentials. Pointing that at anyone else's network is
+credential theft, and it is illegal.
+
 You alone are responsible for how you use it. The author(s) accept no liability
 for misuse.
 
@@ -60,9 +64,11 @@ authorised to test. Everything else is illegal and on you, not the author.)*
 2. **Live scan** — a clean, auto-refreshing table of nearby networks with signal
    bars, channel, encryption, **connected-client count**, BSSID and name.
 3. **Pick a target** by number.
-4. **Choose an action** — *deauth only*, *capture & crack*, or *clientless
+4. **Choose an action** — *deauth only*, *capture & crack*, *clientless
    PMKID* (no deauth and no connected client required — tdmon asks the AP
-   directly and many routers simply hand over crackable material).
+   directly and many routers simply hand over crackable material), or the
+   **evil twin** (clone the SSID on your single card and harvest the password
+   through a fake "router update" page).
 5. **Choose who to deauth** — the **whole network** (blanket, which cycles
    *targeted* deauth across every connected client — far more effective than a
    plain broadcast) or a **single device** you pick from a live client list.
@@ -85,7 +91,13 @@ authorised to test. Everything else is illegal and on you, not the author.)*
     wordlist** before moving on. When wordlists are exhausted it exports a
     hashcat‑ready file for a stronger machine, or runs **hashcat** locally with
     optional **rules** or **router-default mask** attacks.
-11. **Menu-driven** — after any action you return to a menu (pick another target /
+11. **Evil twin (option 4)** — works on a **single adapter**. `airbase-ng`
+    clones the target's **SSID and channel** on your monitor interface, a
+    background deauth loop boots its clients toward the clone, and `dnsmasq`
+    hands out DHCP/DNS so every address lands on a built-in **"Wi-Fi security
+    update"** portal. Anything a victim types is logged and displayed live,
+    then saved to the loot folder. No second adapter, no `hostapd`.
+12. **Menu-driven** — after any action you return to a menu (pick another target /
     rescan / quit); your normal Wi‑Fi is **always restored on exit**.
 
 ---
@@ -116,6 +128,9 @@ After the startup checks, tdmon opens a **home menu**:
   (e.g. TP‑Link TL‑WN722N v2/v3, Alfa cards, etc.). Using a TL-WN722N v2/v3? Get its RTL8188EUS driver working first with [tp-link-tl-wn722n-v2-v3-kali-driver](https://github.com/dumaTd/tp-link-tl-wn722n-v2-v3-kali-driver).
 - The **aircrack-ng** suite, **iw**, and **tshark** (required; tshark powers PMF
   detection and the live EAPOL counter).
+- For the **evil twin** mode: **`dnsmasq`** and **`python3`** (both standard on
+  Kali). Everything else it needs is already in the aircrack-ng suite
+  (`airbase-ng`, `aireplay-ng`).
 - Optional for the GPU/advanced route: **hashcat** and **hcxtools**
   (`hcxpcapngtool`, also used for reliable handshake verification).
 
@@ -124,7 +139,7 @@ anything that is missing.
 
 ```bash
 sudo apt update
-sudo apt install aircrack-ng iw tshark hashcat hcxtools
+sudo apt install aircrack-ng iw tshark hashcat hcxtools dnsmasq
 ```
 
 ---
@@ -178,6 +193,7 @@ tdmon --help               # full built-in manual
 | `handshake_<net>_<time>.cap`   | the raw captured handshake |
 | `tdmon_<net>_<time>.hc22000`   | hashcat-ready export (mode 22000) |
 | `tdmon_hashcat_<net>.txt`      | hashcat result, if cracked locally |
+| `evil_twin_creds_<net>_<time>.tsv` | passwords typed into the evil-twin portal (timestamp, client IP, password, user-agent) |
 
 When a capture succeeds, tdmon offers to let you **name the file** yourself
 (e.g. `lab_router_test1`); press **ENTER** to keep the automatic
@@ -213,6 +229,10 @@ work, pair them with bigger lists (SecLists, weakpass) and hashcat rules.
 | Capture             | `airodump-ng -c <ch> --bssid <bssid> -w <file>` (channel-locked) |
 | Deauth              | `aireplay-ng --deauth N -a <bssid> -c <client>` cycled per client |
 | PMKID (clientless)  | `hcxdumptool -i <mon> -c <ch>a --bpf=<target>` → `hcxpcapngtool` |
+| Evil twin AP        | `airbase-ng -e <ssid> -c <ch> -P <mon>` (single card, monitor mode) |
+| Evil twin DHCP/DNS  | `dnsmasq` on the `at0` tap: DHCP + wildcard DNS to the portal |
+| Evil twin portal    | Python `http.server` (generated at runtime), credentials → `.tsv` |
+| Evil twin deauth    | `aireplay-ng --deauth` bursts on the same card, background loop |
 | PMF / 802.11w detect| `tshark` reads beacon `wlan.rsn.capabilities.mfpr/mfpc` |
 | Handshake detection | `hcxpcapngtool` extracts a hash (authoritative); `aircrack-ng` as backup |
 | EAPOL progress      | `tshark -Y eapol` frame count, shown live |
@@ -235,6 +255,13 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the full design/specification.
   injection; try a known-good adapter (TL‑WN722N v2/v3, Alfa, etc.). On a TL-WN722N v2/v3, install the RTL8188EUS driver with [tp-link-tl-wn722n-v2-v3-kali-driver](https://github.com/dumaTd/tp-link-tl-wn722n-v2-v3-kali-driver).
 - **No handshake captured** — the target needs at least one **connected device**
   to deauth. Watch the `CLNT` column; pick a network that shows clients.
+- **Evil twin finds no victims / feels sluggish** — one radio time-shares
+  between beaconing the clone and sending deauth bursts. It works, but a target
+  with an active client nearby (and no PMF) pays off fastest.
+- **Evil twin with PMF required** — forced deauth is ignored; the clone can
+  still catch clients that roam to it naturally.
+- **Evil twin on a hidden network** — enter the real SSID when prompted; there
+  is nothing to clone otherwise.
 - **Display looks garbled / repeats** — run it in a real terminal, not a piped
   or non-TTY environment.
 

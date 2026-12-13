@@ -113,7 +113,8 @@ Shows the chosen target (name, BSSID, channel, clients).
 
 ## 7. Action choice
 
-Per target: `1` deauth only · `2` capture & crack · `b` back to target list.
+Per target: `1` deauth only · `2` capture & crack · `3` clientless PMKID ·
+`4` evil twin · `b` back to target list.
 
 ### Deauth target (asked before any deauth, both modes)
 `pick_deauth_target`:
@@ -154,7 +155,42 @@ will otherwise hang.
 
 ---
 
-## 9. Main menu / looping (never closes unexpectedly)
+## 9. Evil twin (mode 4, single adapter)
+
+A single-card evil twin built on `airbase-ng`, so it runs on the same monitor
+interface tdmon already has open — no second adapter and no `hostapd`.
+
+1. Explicit **"type YES"** authorisation gate before anything starts.
+2. Requires `airbase-ng` (aircrack-ng suite), `dnsmasq`, and `python3`; missing
+   packages are offered via `offer_install`.
+3. `airbase-ng -e <T_ESSID> -c <T_CH> -P <MON>` creates the clone: same SSID
+   and channel, open security, plus an `at0` tap interface. The target BSSID is
+   deliberately **not** spoofed, so broadcast deauth cannot kick clients off our
+   own twin.
+4. `at0` gets `192.168.66.1/24`; `dnsmasq` serves DHCP and resolves every name
+   to that address (wildcard DNS, no NAT/internet).
+5. A Python `http.server` portal (generated inside `$WORK`, so tdmon stays a
+   single file) is served on `192.168.66.1:80`: a "router firmware update" page
+   asking for the Wi-Fi password. POSTs are appended as TSV (timestamp, client
+   IP, password, user-agent) to `$WORK/evil_twin_creds.tsv`.
+6. A background loop sends short `aireplay-ng --deauth` bursts at the real AP's
+   clients (from the scan CSV) plus a broadcast sweep, then sleeps 5 s so the
+   single radio can serve beacons between bursts. A stop-flag file ends the
+   subshell cleanly even though it has its own copy of the shell variables.
+7. The live dashboard shows twin status, clients on the twin (airbase
+   association events + DHCP leases), deauth rounds/last ACK, and the latest
+   harvested password. The first capture beeps and prints the success box.
+8. Ctrl+C tears down in order (portal → dnsmasq → airbase → deauth loop),
+   deletes `at0`, saves the harvest to the loot dir, and returns to the menu.
+   The global EXIT trap kills any leftovers too.
+
+Caveats surfaced in the UI: a single radio time-shares beaconing with deauth; a
+PMF-required target ignores deauth; 5 GHz depends on the adapter; and the
+password is only captured if a victim actually types it into the portal.
+
+---
+
+## 10. Main menu / looping (never closes unexpectedly)
 
 - After **any** action (or Ctrl+C out of deauth/capture), return to a **main
   menu**: `1` pick another target (same scan) · `2` scan again · `3` quit.
@@ -163,10 +199,11 @@ will otherwise hang.
 
 ---
 
-## 10. Cleanup (always)
+## 11. Cleanup (always)
 
 On exit (including Ctrl+C), an `EXIT` trap:
-- kills any background airodump/capture,
+- kills any background airodump/capture and the evil-twin processes
+  (portal, dnsmasq, airbase-ng, deauth loop) and deletes their `at0` tap,
 - `airmon-ng stop <mon>`,
 - restarts NetworkManager if services were killed,
 - removes the temp work dir.
@@ -174,7 +211,7 @@ Result: the user's normal Wi-Fi is restored every time.
 
 ---
 
-## 11. Command surface
+## 12. Command surface
 
 ```
 sudo tdmon                 # run (random banner)
@@ -187,11 +224,12 @@ Output files (all in /root/):
 handshake_<net>_<time>.cap     raw captured handshake
 tdmon_<net>_<time>.hc22000     hashcat-ready export
 tdmon_hashcat_<net>.txt        local hashcat result (if cracked)
+evil_twin_creds_<net>_<time>.tsv  evil-twin portal harvest (TSV)
 ```
 
 ---
 
-## 12. Tone
+## 13. Tone
 
 Darkly funny ("eviction notice", "victims currently home", "weak password,
 weaker soul", "respect to the victim, honestly"), **except** the legal warning,
@@ -199,7 +237,7 @@ which stays serious so it isn't lost in the bit.
 
 ---
 
-## 13. Environment it was built for
+## 14. Environment it was built for
 
 Kali Linux VM. Adapter: TP-Link TL-WN722N v2/v3 (Realtek RTL8188EUS, `8188eu`
 DKMS driver). Injection confirmed working on this adapter. `rockyou.txt` present
@@ -207,9 +245,10 @@ and unzipped at `/usr/share/wordlists/rockyou.txt`.
 
 ---
 
-## 14. Possible future ideas (not yet built)
+## 15. Possible future ideas (not yet built)
 
-- PMKID attack (clientless) via `hcxdumptool` as an alternative to deauth.
+- Optional second adapter: dedicated `hostapd` AP + separate deauth radio.
+- Alternate portal templates (ISP login, firmware update, voucher page).
 - 5 GHz scanning if the adapter supported it (this one is 2.4 GHz only).
 - Saving a session log / report of what was done.
 - Choosing a default banner persistently (config file).

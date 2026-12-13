@@ -169,18 +169,29 @@ interface tdmon already has open — no second adapter and no `hostapd`.
    own twin.
 4. `at0` gets `192.168.66.1/24`; `dnsmasq` serves DHCP and resolves every name
    to that address (wildcard DNS, no NAT/internet).
-5. A Python `http.server` portal (generated inside `$WORK`, so tdmon stays a
-   single file) is served on `192.168.66.1:80`: a "router firmware update" page
-   asking for the Wi-Fi password. POSTs are appended as TSV (timestamp, client
-   IP, password, user-agent) to `$WORK/evil_twin_creds.tsv`.
-6. A background loop sends short `aireplay-ng --deauth` bursts at the real AP's
+5. **Fingerprinting**: reuses an existing target capture or takes a short
+   (~10 s) beacon capture, then reads WPS manufacturer/model via `wash` (or
+   `tshark`); falls back to ESSID heuristics and BSSID OUI (skipped for
+   locally-administered MACs), then TP-Link. Brand set: JioFiber, Airtel, BSNL,
+   TP-Link, Huawei, ZTE.
+6. A Python `http.server` portal (generated inside `$WORK`, so tdmon stays a
+   single file) is served on `192.168.66.1:80`, skinned to the detected brand
+   and showing the model when known. It answers OS captive-portal probes
+   (`/generate_204`, `/hotspot-detect.html`, `/connecttest.txt`, `/ncsi.txt`, …)
+   with a 302 to the brand login host (`tplinkwifi.net`, `jiofiber.lan`,
+   `airtel.lan`, `bsnl.lan`, `huaweiwifi.lan`, `zte.lan`), and redirects any
+   other non-canonical `Host` there too — so the address bar no longer shows
+   `google.com`. POSTs are appended as TSV (timestamp, client IP, password,
+   user-agent) to `$WORK/evil_twin_creds.tsv`.
+7. A background loop sends short `aireplay-ng --deauth` bursts at the real AP's
    clients (from the scan CSV) plus a broadcast sweep, then sleeps 5 s so the
    single radio can serve beacons between bursts. A stop-flag file ends the
    subshell cleanly even though it has its own copy of the shell variables.
-7. The live dashboard shows twin status, clients on the twin (airbase
-   association events + DHCP leases), deauth rounds/last ACK, and the latest
-   harvested password. The first capture beeps and prints the success box.
-8. Ctrl+C tears down in order (portal → dnsmasq → airbase → deauth loop),
+8. The live dashboard shows twin status, the brand login URL, clients on the
+   twin (airbase association events + DHCP leases), deauth rounds/last ACK, and
+   the latest harvested password. The first capture beeps and prints the success
+   box.
+9. Ctrl+C tears down in order (portal → dnsmasq → airbase → deauth loop),
    deletes `at0`, saves the harvest to the loot dir, and returns to the menu.
    The global EXIT trap kills any leftovers too.
 
@@ -217,7 +228,12 @@ Result: the user's normal Wi-Fi is restored every time.
 sudo tdmon                 # run (random banner)
 sudo tdmon --banner N      # force banner 1-6
 tdmon --help  |  -h        # full manual (no root needed)
+tdmon --version | -V       # show version (1.<git commits>)
 ```
+
+Versioning: `1.<git rev-list --count HEAD>` when run from a checkout;
+`install.sh` writes the same value to `/usr/share/tdmon/VERSION` for installed
+copies (fallback `1.0`). The startup banner always prints `tdmon v1.x`.
 
 Output files (all in /root/):
 ```

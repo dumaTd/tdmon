@@ -13,6 +13,13 @@ set -euo pipefail
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC="$SRC_DIR/tdmon"
 TARGETS=(/usr/local/bin/tdmon /usr/sbin/tdmon)
+VERSION_DIR="/usr/share/tdmon"
+
+TDMON_VERSION="1.0"
+if command -v git >/dev/null 2>&1 && git -C "$SRC_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  N="$(git -C "$SRC_DIR" rev-list --count HEAD 2>/dev/null || true)"
+  [[ "$N" =~ ^[0-9]+$ ]] && TDMON_VERSION="1.${N}"
+fi
 
 if [[ $EUID -ne 0 ]]; then
   echo "Please run as root:  sudo $0 ${*:-}" >&2
@@ -22,6 +29,7 @@ fi
 if [[ "${1:-}" == "-u" || "${1:-}" == "--uninstall" ]]; then
   for t in "${TARGETS[@]}"; do rm -f "$t" && echo "removed $t"; done
   rm -rf /usr/share/wordlists/tdmon && echo "removed /usr/share/wordlists/tdmon"
+  rm -rf "$VERSION_DIR" && echo "removed $VERSION_DIR"
   echo "tdmon uninstalled."
   exit 0
 fi
@@ -32,6 +40,10 @@ for t in "${TARGETS[@]}"; do
   install -m 0755 "$SRC" "$t"
   echo "installed $t"
 done
+
+install -d "$VERSION_DIR"
+printf '%s\n' "$TDMON_VERSION" > "$VERSION_DIR/VERSION"
+echo "stamped tdmon v${TDMON_VERSION} -> $VERSION_DIR/VERSION"
 
 # Bundle the wordlists into /usr/share/wordlists/tdmon/ so tdmon finds them.
 WLSRC="$SRC_DIR/wordlists"
@@ -47,4 +59,5 @@ fi
 
 echo
 echo "Done. Run it with:  sudo tdmon"
+echo "Version:            tdmon v${TDMON_VERSION}"
 echo "Help:               tdmon --help"

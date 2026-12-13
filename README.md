@@ -95,10 +95,16 @@ authorised to test. Everything else is illegal and on you, not the author.)*
     clones the target's **SSID and channel** on your monitor interface, a
     background deauth loop boots its clients toward the clone, and `dnsmasq`
     hands out DHCP/DNS so every address lands on a built-in **"Wi-Fi security
-    update"** portal. Anything a victim types is logged and displayed live,
-    then saved to the loot folder. No second adapter, no `hostapd`.
+    update"** portal. tdmon fingerprints the router (WPS, ESSID, OUI) and skins
+    the page as **TP-Link, JioFiber, Airtel, BSNL, Huawei, or ZTE** (unknown →
+    TP-Link), then redirects the OS captive-portal probe to that brand's login
+    host (`tplinkwifi.net`, `jiofiber.lan`, …) so the address bar no longer shows
+    `google.com`. Anything a victim types is logged and displayed live, then
+    saved to the loot folder. No second adapter, no `hostapd`.
 12. **Menu-driven** — after any action you return to a menu (pick another target /
     rescan / quit); your normal Wi‑Fi is **always restored on exit**.
+13. **Versioned** — the startup banner and `tdmon --version` show a
+    `1.<commit-count>` version; the installer stamps it for installed copies.
 
 ---
 
@@ -130,7 +136,9 @@ After the startup checks, tdmon opens a **home menu**:
   detection and the live EAPOL counter).
 - For the **evil twin** mode: **`dnsmasq`** and **`python3`** (both standard on
   Kali). Everything else it needs is already in the aircrack-ng suite
-  (`airbase-ng`, `aireplay-ng`).
+  (`airbase-ng`, `aireplay-ng`). Optional: **`wash`** (from `reaver`) improves
+  make/model fingerprinting; without it tdmon falls back to ESSID/OUI or
+  TP-Link.
 - Optional for the GPU/advanced route: **hashcat** and **hcxtools**
   (`hcxpcapngtool`, also used for reliable handshake verification).
 
@@ -153,7 +161,9 @@ sudo ./install.sh
 ```
 
 `install.sh` copies `tdmon` to `/usr/local/bin` **and** `/usr/sbin` (so it works
-under `sudo`, whose `secure_path` often excludes `/usr/local/bin`).
+under `sudo`, whose `secure_path` often excludes `/usr/local/bin`), and stamps
+the current version in `/usr/share/tdmon/VERSION`. Check it with
+`tdmon --version` or look under the startup banner.
 
 Or just run it in place:
 

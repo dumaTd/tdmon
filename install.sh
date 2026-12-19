@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 #
-# tdmon installer — copies tdmon onto your PATH.
+# tdmon installer — links tdmon onto your PATH.
 #
 #   Installs to BOTH /usr/local/bin and /usr/sbin, because sudo's secure_path
 #   often excludes /usr/local/bin (so `sudo tdmon` would otherwise fail).
+#   Both entries are symlinks to the repo's tdmon, so installed copies can never
+#   drift from the source tree.
 #
 #   Usage:  sudo ./install.sh        (install)
 #           sudo ./install.sh -u     (uninstall)
@@ -37,8 +39,9 @@ fi
 [[ -f "$SRC" ]] || { echo "Can't find tdmon next to this script ($SRC)." >&2; exit 1; }
 
 for t in "${TARGETS[@]}"; do
-  install -m 0755 "$SRC" "$t"
-  echo "installed $t"
+  rm -f "$t" 2>/dev/null || true
+  ln -sfn "$SRC" "$t"
+  echo "linked $t -> $SRC"
 done
 
 install -d "$VERSION_DIR"

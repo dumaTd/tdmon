@@ -252,5 +252,96 @@ assert len(open(creds_path).read().strip().splitlines()) == 1, "expected 1 verif
 PY
 ok_test "portal.py verifies WPA2 4-way MIC without a PMKID line"
 
+# 9. Rogue AP helpers: naming, clients, domains, events, finalize
+assert_eq "$(rogue_ssid_slug 'My Net! 5G')" "My_Net__5G" "rogue_ssid_slug sanitizes SSID"
+assert_eq "$(rogue_ssid_slug '')" "hidden" "rogue_ssid_slug maps empty to hidden"
+assert_eq "$(rogue_os_guess 'Galaxy-S23')" "Android" "rogue_os_guess detects Android"
+assert_eq "$(rogue_os_guess 'DESKTOP-ABC')" "Windows" "rogue_os_guess detects Windows"
+assert_eq "$(rogue_os_guess 'iPhone.local')" "iOS/macOS" "rogue_os_guess detects Apple"
+
+ROGUE_BASE="$TMP_ROOT/rogue-loot"
+mkdir -p "$ROGUE_BASE"
+DEST1="$(rogue_loot_dest "$ROGUE_BASE" "My Net!" 20261219_101500)"
+assert_eq "$DEST1" "$ROGUE_BASE/rogue-ap_My_Net__20261219_101500" "rogue_loot_dest sanitizes SSID"
+mkdir -p "$DEST1"
+DEST2="$(rogue_loot_dest "$ROGUE_BASE" "My Net!" 20261219_101500)"
+assert_eq "$DEST2" "$ROGUE_BASE/rogue-ap_My_Net__20261219_101500-2" "rogue_loot_dest avoids collisions"
+
+RSTAGE="$WORK/rogue_test"
+mkdir -p "$RSTAGE/logs"
+cat > "$RSTAGE/logs/airbase.log" <<'EOF'
+19/12/2026 10:14:02  Client aa:bb:cc:dd:ee:ff associated (WPA2-PSK)
+19/12/2026 10:20:00  Client aa:bb:cc:dd:ee:ff disassociated
+EOF
+cat > "$RSTAGE/leases" <<'EOF'
+1766140000 aa:bb:cc:dd:ee:ff 192.168.66.10 Galaxy-S23 *
+1766140100 11:22:33:44:55:66 192.168.66.11 DESKTOP-ABC *
+EOF
+cat > "$RSTAGE/logs/dnsmasq.log" <<'EOF'
+Dec 19 10:14:03 dnsmasq[123]: query[A] example.com from 192.168.66.10
+Dec 19 10:14:04 dnsmasq[123]: query[A] example.com from 192.168.66.10
+Dec 19 10:15:00 dnsmasq[123]: query[A] connectivitycheck.gstatic.com from 192.168.66.11
+Dec 19 10:14:10 dnsmasq-dhcp[123]: DHCPACK(at0) 192.168.66.10 aa:bb:cc:dd:ee:ff Galaxy-S23
+EOF
+assert_eq "$(rogue_live_clients "$RSTAGE/leases" "$RSTAGE/logs/airbase.log")" "2" "rogue_live_clients counts leases/associations"
+
+rogue_write_clients "$RSTAGE/logs/airbase.log" "$RSTAGE/leases" "$RSTAGE/clients.tsv"
+clients_hdr="$(head -n1 "$RSTAGE/clients.tsv")"
+assert_eq "$clients_hdr" $'mac\tvendor\tip\thostname\tos_guess\tfirst_seen\tlast_seen\tstatus' "rogue clients.tsv header"
+grep -q $'aa:bb:cc:dd:ee:ff\t.*\t192.168.66.10\tGalaxy-S23\tAndroid\t19/12/2026 10:14:02\t19/12/2026 10:20:00\tdisassociated' "$RSTAGE/clients.tsv" \
+  && ok_test "rogue clients.tsv merges association events and leases" \
+  || fail_test "rogue clients.tsv merge output unexpected: $(cat "$RSTAGE/clients.tsv")"
+grep -q $'11:22:33:44:55:66\t.*\t192.168.66.11\tDESKTOP-ABC\tWindows\t' "$RSTAGE/clients.tsv" \
+  && ok_test "rogue clients.tsv includes DHCP-only clients" \
+  || fail_test "rogue clients.tsv missing DHCP-only client"
+
+rogue_write_domains "$RSTAGE/logs/dnsmasq.log" "$RSTAGE/leases" "" "$RSTAGE/domains.tsv"
+head -n1 "$RSTAGE/domains.tsv" | grep -q $'client_mac\tclient_ip\tdomain\tsource\tfirst_seen\tlast_seen\thits' \
+  && ok_test "rogue domains.tsv header" || fail_test "rogue domains.tsv header unexpected"
+grep -q $'aa:bb:cc:dd:ee:ff\t192.168.66.10\texample.com\tdns\t2026-12-19 10:14:03\t2026-12-19 10:14:04\t2' "$RSTAGE/domains.tsv" \
+  && ok_test "rogue domains.tsv dedupes and maps DNS to client MAC" \
+  || fail_test "rogue domains.tsv DNS rows unexpected: $(cat "$RSTAGE/domains.tsv")"
+
+rogue_write_events "$RSTAGE/logs/airbase.log" "$RSTAGE/logs/dnsmasq.log" "$RSTAGE/events.log"
+grep -q $'2026-12-19 10:14:10\tdhcp-ack\taa:bb:cc:dd:ee:ff\t192.168.66.10\tGalaxy-S23' "$RSTAGE/events.log" \
+  && grep -q $'2026-12-19 10:14:02\tassociate\t' "$RSTAGE/events.log" \
+  && ok_test "rogue events.log normalizes association and DHCP events" \
+  || fail_test "rogue events.log unexpected: $(cat "$RSTAGE/events.log")"
+
+printf 'not-a-real-pcap' > "$RSTAGE/capture.pcap"
+TDMON_LOOT_BASE="$ROGUE_BASE"
+LOOTDIR="$(rogue_finalize "$RSTAGE" "My Net!" 6 wlan0mon 1797660000 1797660600)"
+[[ -d "$LOOTDIR" && -f "$LOOTDIR/README.txt" && -f "$LOOTDIR/clients.tsv" \
+   && -f "$LOOTDIR/domains-visited.tsv" && -f "$LOOTDIR/events.log" \
+   && -f "$LOOTDIR/capture.pcap" && -f "$LOOTDIR/logs/airbase.log" \
+   && -f "$LOOTDIR/logs/dnsmasq.log" ]] \
+  && ok_test "rogue_finalize builds structured loot folder" \
+  || fail_test "rogue_finalize layout incomplete under $ROGUE_BASE: $(find "$LOOTDIR" 2>/dev/null)"
+[[ "$(stat -c %a "$LOOTDIR" 2>/dev/null)" == "700" && "$(stat -c %a "$LOOTDIR/clients.tsv" 2>/dev/null)" == "600" ]] \
+  && ok_test "rogue_finalize sets folder 700 / files 600" \
+  || fail_test "rogue_finalize permissions unexpected"
+grep -q 'SSID       : My Net!' "$LOOTDIR/README.txt" \
+  && grep -q 'HTTPS/TLS page content' "$LOOTDIR/README.txt" \
+  && ok_test "rogue README records session details and HTTPS caveat" \
+  || fail_test "rogue README missing expected content"
+[[ ! -e "$LOOTDIR/http-objects" ]] \
+  && ok_test "rogue_finalize omits empty http-objects folder" \
+  || fail_test "rogue_finalize should omit empty http-objects"
+
+# No capture present -> no capture.pcap, README says not captured
+NO_PCAP_STAGE="$WORK/rogue_nopcap"
+mkdir -p "$NO_PCAP_STAGE/logs"
+: > "$NO_PCAP_STAGE/logs/airbase.log"
+LOOTDIR2="$(rogue_finalize "$NO_PCAP_STAGE" "Hidden Lab" 11 wlan0mon 1797660000 1797660060)"
+[[ -d "$LOOTDIR2" && ! -e "$LOOTDIR2/capture.pcap" ]] \
+  && grep -q 'Packet cap : not captured' "$LOOTDIR2/README.txt" \
+  && ok_test "rogue_finalize handles a session without pcap" \
+  || fail_test "rogue_finalize no-pcap session unexpected"
+
+# 10. Installer uses symlinks rather than drifting copies
+grep -q 'ln -sfn "$SRC" "$t"' "$INSTALLER" && ! grep -q 'install -m 0755 "$SRC"' "$INSTALLER" \
+  && ok_test "install.sh links tdmon instead of copying" \
+  || fail_test "install.sh should symlink tdmon"
+
 printf '\nResults: %d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

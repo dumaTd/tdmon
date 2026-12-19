@@ -25,9 +25,9 @@ Only use `tdmon` on:
 - networks **you own**, or
 - networks you have **written authorisation** to audit (e.g. a pentest engagement).
 
-That includes the **evil twin** mode: it clones a network's SSID and presents a
-fake portal to capture credentials. Pointing that at anyone else's network is
-credential theft, and it is illegal.
+That includes the **evil twin** and **rogue AP** modes: they clone a network's
+SSID (or broadcast an open SSID) and collect client telemetry/credentials.
+Pointing either at anyone else's network is illegal.
 
 You alone are responsible for how you use it. The author(s) accept no liability
 for misuse.
@@ -107,9 +107,17 @@ authorised to test. Everything else is illegal and on you, not the author.)*
     harvested. The password is shown live and saved to the loot folder; wrong
     guesses are counted live and saved separately. No second adapter, no
     `hostapd`.
-12. **Menu-driven** — after any action you return to a menu (pick another target /
+12. **Rogue AP (option 5 or Home menu 3)** — a **pure open AP** with any SSID
+    and channel you choose (no cloning, no deauth, no portal). `airbase-ng`
+    broadcasts it on your single card and `dnsmasq` serves DHCP/DNS while
+    logging queries. tdmon collects associated client MACs, DHCP
+    leases/hostnames/OS hints, DNS queries, TLS SNI / plaintext HTTP domains
+    from the optional pcap, and plaintext HTTP objects. Everything is written
+    at teardown into a structured, permission-protected loot folder. HTTPS
+    payloads/photos are **not** recoverable from a rogue AP.
+13. **Menu-driven** — after any action you return to a menu (pick another target /
     rescan / quit); your normal Wi‑Fi is **always restored on exit**.
-13. **Versioned** — the startup banner and `tdmon --version` show a
+14. **Versioned** — the startup banner and `tdmon --version` show a
     `1.<commit-count>` version; the installer stamps it for installed copies.
 
 ---
@@ -123,6 +131,9 @@ After the startup checks, tdmon opens a **home menu**:
   `.hc22000` you already have and crack it **offline** (no adapter or radio
   needed). It auto-detects the network from a `.cap`, or sends hashcat material
   straight to the cracking menu.
+- **Rogue AP** — click **Rogue AP** in the Home menu (or pick a scanned target
+  and choose action 5) to broadcast any SSID as an open AP and collect
+  structured client telemetry; see the loot folder layout below.
 - **Settings** — defaults that **persist between runs** in
   `~/.config/tdmon/`:
   default wordlist, startup banner, default deauth style (ask/blanket),
@@ -145,6 +156,9 @@ After the startup checks, tdmon opens a **home menu**:
   (`airbase-ng`, `aireplay-ng`). Optional: **`wash`** (from `reaver`) improves
   make/model fingerprinting; without it tdmon falls back to ESSID/OUI or
   TP-Link.
+- For the **rogue AP** mode: **`dnsmasq`** and `airbase-ng` (aircrack-ng
+  suite). Optional: **`tcpdump`** or **`tshark`** for `capture.pcap`; `tshark`
+  also extracts TLS-SNI/HTTP domains and plaintext HTTP objects.
 - Optional for the GPU/advanced route: **hashcat** and **hcxtools**
   (`hcxpcapngtool`, also used for reliable handshake verification).
 
@@ -166,9 +180,11 @@ cd tdmon
 sudo ./install.sh
 ```
 
-`install.sh` copies `tdmon` to `/usr/local/bin` **and** `/usr/sbin` (so it works
-under `sudo`, whose `secure_path` often excludes `/usr/local/bin`), and stamps
-the current version in `/usr/share/tdmon/VERSION`. Check it with
+`install.sh` links `tdmon` into `/usr/local/bin` **and** `/usr/sbin` (so it
+works under `sudo`, whose `secure_path` often excludes `/usr/local/bin`). Both
+entries are symlinks to the repository's `tdmon`, so installed commands never
+drift from source, and it stamps the current version in
+`/usr/share/tdmon/VERSION`. Check it with
 `tdmon --version` or look under the startup banner.
 
 Or just run it in place:
@@ -191,7 +207,8 @@ bash tests/test_tdmon.sh
 ```
 
 The suite checks CLI flags, config parsing, CSV sorting, fingerprinting, offline
-capture paths, and the evil-twin portal's password verification.
+capture paths, evil-twin portal password verification, and rogue-AP loot
+parsing/structure/permissions.
 
 ---
 
@@ -226,6 +243,31 @@ tdmon --help               # full built-in manual
 When a capture succeeds, tdmon offers to let you **name the file** yourself
 (e.g. `lab_router_test1`); press **ENTER** to keep the automatic
 `<net>_<time>` name. Names are sanitised to safe filename characters.
+
+### Rogue AP loot folder
+
+Every Rogue AP session always writes a structured, sensitive-data folder under
+`${TDMON_LOOT_BASE:-/root/tdmon-loot}` (folder `700`, files `600`, written
+atomically at teardown):
+
+```
+rogue-ap_<ssid>_<YYYYMMDD-HHMMSS>/
+├── README.txt            session summary, file guide, column meanings, caveats
+├── clients.tsv           mac, vendor, ip, hostname, os_guess, first_seen,
+│                         last_seen, status
+├── domains-visited.tsv   client_mac, client_ip, domain, source (dns/sni/http),
+│                         first_seen, last_seen, hits
+├── events.log            timestamp, event, mac, ip, hostname
+├── capture.pcap          raw packets from the AP tap (optional; prompted)
+├── http-objects/         plaintext HTTP files only (absent if none)
+└── logs/
+    ├── airbase.log       raw association events
+    └── dnsmasq.log       raw DHCP + DNS query log
+```
+
+DNS queries, TLS SNI/destination domains and plaintext HTTP are meaningful.
+HTTPS/TLS page contents, photos and URLs paths are **not** recoverable from a
+pure rogue AP without installing a trusted CA on the client.
 
 ---
 
@@ -262,6 +304,9 @@ work, pair them with bigger lists (SecLists, weakpass) and hashcat rules.
 | Evil twin DHCP/DNS  | `dnsmasq` on the `at0` tap: DHCP + wildcard DNS to the portal |
 | Evil twin portal    | Python `http.server` (generated at runtime), verified creds → `.tsv`; wrong guesses → separate `.tsv` |
 | Evil twin deauth    | `aireplay-ng --deauth` bursts on the same card, background loop |
+| Rogue AP            | `airbase-ng -e <ssid> -c <ch> -P <mon>` open AP (no clone/deauth/portal) |
+| Rogue AP DHCP/DNS   | `dnsmasq` on `at0` with `log-queries` + `log-dhcp` → leases/query log |
+| Rogue AP capture    | `tcpdump`/`tshark` on `at0` → `capture.pcap`; `tshark` SNI/HTTP extraction |
 | PMF / 802.11w detect| `tshark` reads beacon `wlan.rsn.capabilities.mfpr/mfpc` |
 | Handshake detection | `hcxpcapngtool` extracts a hash (authoritative); `aircrack-ng` as backup |
 | EAPOL progress      | `tshark -Y eapol` frame count, shown live |

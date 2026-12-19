@@ -1476,6 +1476,7 @@ bind-dynamic
 dhcp-range=192.168.66.10,192.168.66.200,255.255.255.0,12h
 dhcp-option=3,$ET_AP_ADDR
 dhcp-option=6,$ET_AP_ADDR
+dhcp-option=114,http://$(brand_host "$T_BRAND")/
 dhcp-leasefile=$WORK/et.leases
 address=/#/$ET_AP_ADDR
 address=/$(brand_host "$T_BRAND")/$ET_AP_ADDR
@@ -1691,8 +1692,15 @@ def render(ok=False, err=""):
 </div></body></html>"""
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+    def log_message(self, fmt, *args):
+        try:
+            msg = fmt % args
+        except Exception:
+            msg = str(fmt)
+        sys.stdout.write(
+            f"{datetime.datetime.now().isoformat(timespec='seconds')} "
+            f"{self.client_address[0]} {msg}\n")
+        sys.stdout.flush()
 
     def _send(self, code, body):
         data = body.encode("utf-8")
@@ -1723,6 +1731,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
+            return
+        # Apple CNA decides "captive" when this probe does not return its exact
+        # Success body; serving the login page directly is the most reliable.
+        if path in ("/hotspot-detect.html", "/library/test/success.html"):
+            self._send(200, render(False))
             return
         if path in PROBES or (host and host not in (HOST, BIND)):
             self._redirect()
@@ -1823,6 +1836,9 @@ PYEOF
     echo
     say "  ${GREY}Deauth bursts:${RESET}"
     printf '%s' "$DIM"; tail -n 4 "$WORK/et_deauth.log" 2>/dev/null | sed 's/^/      /'; printf '%s' "$RESET"
+    echo
+    say "  ${GREY}Portal requests (probe / login page hits):${RESET}"
+    printf '%s' "$DIM"; tail -n 4 "$WORK/portal.log" 2>/dev/null | sed 's/^/      /'; printf '%s' "$RESET"
     echo
     printf '  %sCtrl+C%s to fold the twin and return to the main menu.\n' "$YELLOW$BOLD" "$RESET"
 

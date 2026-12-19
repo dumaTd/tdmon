@@ -252,6 +252,60 @@ assert len(open(creds_path).read().strip().splitlines()) == 1, "expected 1 verif
 PY
 ok_test "portal.py verifies WPA2 4-way MIC without a PMKID line"
 
+# 8c. Captive-portal probes: Apple gets login page 200, Android gets 302
+python3 - <<'PY' "$PORTAL_PY" "$WORK/probe_creds.tsv" "$WORK/probe_wrong.tsv"
+import sys, socket, subprocess, time, http.client
+
+portal_py, creds_path, wrong_path = sys.argv[1:4]
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+
+proc = subprocess.Popen(
+    ["python3", "-u", portal_py, "127.0.0.1", str(port), creds_path,
+     "Hacker", "tplink", "", "", "", "AA:BB:CC:DD:EE:FF", wrong_path],
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+)
+try:
+    for _ in range(30):
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
+            c.request("GET", "/", headers={"Host": "tplinkwifi.net"})
+            c.getresponse().read()
+            c.close()
+            break
+        except Exception:
+            time.sleep(0.1)
+    else:
+        raise RuntimeError("portal.py failed to start for probe test")
+
+    def get(path, host):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", path, headers={"Host": host})
+        r = c.getresponse()
+        body = r.read().decode("utf-8", "replace")
+        loc = r.getheader("Location")
+        c.close()
+        return r.status, body, loc
+
+    st, body, _ = get("/hotspot-detect.html", "captive.apple.com")
+    assert st == 200 and "Wi-Fi Security Update" in body, f"Apple probe failed: {st}"
+    st, _, loc = get("/generate_204", "connectivitycheck.gstatic.com")
+    assert st == 302 and loc == "http://tplinkwifi.net/", f"Android probe failed: {st} {loc}"
+    st, body, _ = get("/", "tplinkwifi.net")
+    assert st == 200 and "Hacker" in body and "wifi_password" in body, "portal page missing"
+    st, body, _ = get("/", "127.0.0.1")
+    assert st == 200 and "Hacker" in body, "portal bound-address page missing"
+finally:
+    proc.terminate()
+    proc.wait(timeout=5)
+PY
+ok_test "portal.py serves captive probes for Apple and Android"
+
+grep -q 'dhcp-option=114,http://$(brand_host "\$T_BRAND")/' "$TDMON" \
+  && ok_test "dnsmasq advertises RFC 8910 captive-portal URL (option 114)" \
+  || fail_test "dnsmasq option 114 missing"
+
 # 9. Rogue AP helpers: naming, clients, domains, events, finalize
 assert_eq "$(rogue_ssid_slug 'My Net! 5G')" "My_Net__5G" "rogue_ssid_slug sanitizes SSID"
 assert_eq "$(rogue_ssid_slug '')" "hidden" "rogue_ssid_slug maps empty to hidden"

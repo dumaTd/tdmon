@@ -99,8 +99,14 @@ authorised to test. Everything else is illegal and on you, not the author.)*
     the page as **TP-Link, JioFiber, Airtel, BSNL, Huawei, or ZTE** (unknown →
     TP-Link), then redirects the OS captive-portal probe to that brand's login
     host (`tplinkwifi.net`, `jiofiber.lan`, …) so the address bar no longer shows
-    `google.com`. Anything a victim types is logged and displayed live, then
-    saved to the loot folder. No second adapter, no `hostapd`.
+    `google.com`. Before raising the clone, tdmon looks for a target handshake/
+    PMKID (`.hc22000`); if there is none it offers a short (~45 s) capture or
+    skipping verification. With verification on, portal guesses are checked
+    against the real hash (WPA2/WPA1 4-way MIC or PMKID): wrong or too-short
+    passwords get **"Incorrect Wi-Fi password"**, and only the verified one is
+    harvested. The password is shown live and saved to the loot folder; wrong
+    guesses are counted live and saved separately. No second adapter, no
+    `hostapd`.
 12. **Menu-driven** — after any action you return to a menu (pick another target /
     rescan / quit); your normal Wi‑Fi is **always restored on exit**.
 13. **Versioned** — the startup banner and `tdmon --version` show a
@@ -176,6 +182,17 @@ sudo ./tdmon
 > TTY for the live display and for **Ctrl+C** to work. Don't run it through a
 > non-interactive wrapper.
 
+### Offline tests
+
+No root, adapter, or live wireless traffic is needed:
+
+```bash
+bash tests/test_tdmon.sh
+```
+
+The suite checks CLI flags, config parsing, CSV sorting, fingerprinting, offline
+capture paths, and the evil-twin portal's password verification.
+
 ---
 
 ## Usage
@@ -203,7 +220,8 @@ tdmon --help               # full built-in manual
 | `handshake_<net>_<time>.cap`   | the raw captured handshake |
 | `tdmon_<net>_<time>.hc22000`   | hashcat-ready export (mode 22000) |
 | `tdmon_hashcat_<net>.txt`      | hashcat result, if cracked locally |
-| `evil_twin_creds_<net>_<time>.tsv` | passwords typed into the evil-twin portal (timestamp, client IP, password, user-agent) |
+| `evil_twin_<net>_<time>.tsv` | verified passwords harvested by the evil-twin portal (timestamp, client IP, password, user-agent) |
+| `evil_twin_wrong_<net>_<time>.tsv` | rejected wrong portal guesses, saved separately (when verification is on) |
 
 When a capture succeeds, tdmon offers to let you **name the file** yourself
 (e.g. `lab_router_test1`); press **ENTER** to keep the automatic
@@ -238,10 +256,11 @@ work, pair them with bigger lists (SecLists, weakpass) and hashcat rules.
 | Scan                | `airodump-ng` → CSV, parsed into the live table |
 | Capture             | `airodump-ng -c <ch> --bssid <bssid> -w <file>` (channel-locked) |
 | Deauth              | `aireplay-ng --deauth N -a <bssid> -c <client>` cycled per client |
-| PMKID (clientless)  | `hcxdumptool -i <mon> -c <ch>a --bpf=<target>` → `hcxpcapngtool` |
+| PMKID (clientless)  | `hcxdumptool -i <mon> -c <ch>a\|b --bpf=<target>` → `hcxpcapngtool` |
+| Evil twin verify    | existing target `.hc22000`, or ~45 s deauth capture → PMKID / WPA 4-way MIC check |
 | Evil twin AP        | `airbase-ng -e <ssid> -c <ch> -P <mon>` (single card, monitor mode) |
 | Evil twin DHCP/DNS  | `dnsmasq` on the `at0` tap: DHCP + wildcard DNS to the portal |
-| Evil twin portal    | Python `http.server` (generated at runtime), credentials → `.tsv` |
+| Evil twin portal    | Python `http.server` (generated at runtime), verified creds → `.tsv`; wrong guesses → separate `.tsv` |
 | Evil twin deauth    | `aireplay-ng --deauth` bursts on the same card, background loop |
 | PMF / 802.11w detect| `tshark` reads beacon `wlan.rsn.capabilities.mfpr/mfpc` |
 | Handshake detection | `hcxpcapngtool` extracts a hash (authoritative); `aircrack-ng` as backup |
@@ -272,6 +291,9 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the full design/specification.
   still catch clients that roam to it naturally.
 - **Evil twin on a hidden network** — enter the real SSID when prompted; there
   is nothing to clone otherwise.
+- **Evil twin rejects the real password** — verification material is missing,
+  stale, or for a different BSSID. Choose *Skip verification*, or recapture the
+  target's handshake/PMKID and try again.
 - **Display looks garbled / repeats** — run it in a real terminal, not a piped
   or non-TTY environment.
 

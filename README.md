@@ -321,6 +321,13 @@ See [`docs/PLAN.md`](docs/PLAN.md) for the full design/specification.
 
 ---
 
+## Accessibility
+
+`tdmon` aims to be keyboard-first and honest about its terminal-UI barriers.
+See **[ACCESSIBILITY.md](ACCESSIBILITY.md)** for our accessibility commitment,
+supported environments, known limitations, and how to report a barrier
+(GitHub issues with `Accessibility:` in the title).
+
 ## Troubleshooting
 
 - **`sudo: tdmon: command not found`** — your sudo `secure_path` excludes
